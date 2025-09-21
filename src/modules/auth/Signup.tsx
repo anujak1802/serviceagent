@@ -1,18 +1,25 @@
-import React, { useState } from "react";
+import React, { useState, useEffect,useRef } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { User, Mail, Lock, Building2, ArrowRight, Eye, EyeOff, Check } from "lucide-react";
+import { User, Mail, Lock, Building2, ArrowRight, Eye, EyeOff, Check , MapPin} from "lucide-react";
 import { useAuth } from "@/app/providers/AuthContext";
 import { supabase } from "@/app/lib/supabase";
+import { Loader } from "@googlemaps/js-api-loader"; 
 
 export function Signup() {
   const navigate = useNavigate();
   const { signUp } = useAuth();
-
+  const locationInputRef = useRef<HTMLInputElement | null>(null);
+  const googleAPIKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
   const [formData, setFormData] = useState({
     email: "",
     password: "",
+    location: "",
+    city: "",
+    state: "",
+    country: "",
   });
-
+  const [locationQuery, setLocationQuery] = useState("");
+  // const [suggestions, setSuggestions] = useState<any[]>([]);
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [passwordErrors, setPasswordErrors] = useState<string[]>([]);
@@ -32,6 +39,46 @@ export function Signup() {
     }
     window.scrollTo(0, 0);
   }, []);
+
+//Load Google Places Library
+  useEffect(() => {
+    const loader = new Loader({
+      apiKey: googleAPIKey,
+      libraries: ["places"],
+    });
+
+    loader.importLibrary("places").then((placesLib) => {
+      if (!locationInputRef.current) return;
+
+      const autocomplete = new placesLib.Autocomplete(locationInputRef.current, {
+        types: ["(cities)"],
+        componentRestrictions: { country: "us" },
+      });
+
+      autocomplete.addListener("place_changed", () => {
+      const place = autocomplete.getPlace();
+
+      // Helper to find a specific component
+      const getComponent = (type: string) =>
+        place.address_components?.find((c) => c.types.includes(type))?.long_name || "";
+
+      const city = getComponent("locality") || getComponent("administrative_area_level_2"); // fallback
+      const state = getComponent("administrative_area_level_1");
+      const country = getComponent("country");
+
+      setFormData((prev) => ({
+        ...prev,
+        location: place.formatted_address || place.name || "",
+        city,
+        state,
+        country,
+      }));
+    });
+
+    });
+  }, [googleAPIKey]);
+
+
 
   const validatePassword = (password: string) => {
     const errors: string[] = [];
@@ -72,47 +119,30 @@ export function Signup() {
     if (name === "acceptTerms") {
       setAcceptTerms((e.target as HTMLInputElement).checked);
     }
+    if (name === "location") {
+      setLocationQuery(value);
+    }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+ const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-
     setError("");
     setIsLoading(true);
 
-    // Clear any previous HTML5 validation messages
-    const form = e.target as HTMLFormElement;
-    form.classList.remove('was-validated');
+    const { email, password, location } = formData;
 
-    const {
-      email,
-      password,
-    } = formData;
-
-    if (
-      !email ||
-      !password
-    ) {
-      setError("Please fill in all fields");
+    if (!email || !password || !location) {
+      setError("Please fill in all required fields");
       setIsLoading(false);
       return;
     }
 
-    // Email validation
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email)) {
-      setError("Please enter a valid email address");
+    if (!acceptTerms) {
+      setError("Please accept the Terms of Service and Privacy Policy");
       setIsLoading(false);
       return;
     }
 
-    // if (password !== confirmPassword) {
-    //   setError("Passwords do not match");
-    //   setIsLoading(false);
-    //   return;
-    // }
-
-    // Check password requirements
     const passwordValidationErrors = validatePassword(password);
     if (passwordValidationErrors.length > 0) {
       setError("Password does not meet requirements");
@@ -120,18 +150,26 @@ export function Signup() {
       return;
     }
 
-    // Check terms acceptance
-    if (!acceptTerms) {
-      setError("Please accept the Terms of Service and Privacy Policy");
-      setIsLoading(false);
-      return;
-    }
-
     try {
-      const { error: signUpError } = await signUp(
-        email,
-        password
-      );
+      const { data, error: signUpError } = await supabase.auth.signUp({
+          email,
+          password,
+        });
+        if (error) throw error;
+        const userId = data.user?.id;
+
+        // Insert location info in profiles table
+        await supabase
+          .from("profiles")
+          .upsert(
+            {
+              id: data.user?.id,
+              location: formData.location,
+              email:formData.email,
+
+            },
+            { onConflict: "id" } 
+          );
 
       if (signUpError) {
         if (signUpError.message.toLowerCase().includes("already registered")) {
@@ -144,7 +182,7 @@ export function Signup() {
         navigate("/plan-onboarding");
       }
     } catch (err: any) {
-      setError(err.message || "회원가입 중 오류가 발생했습니다.");
+      setError(err.message || "Signup failed. Please try again.");
     } finally {
       setIsLoading(false);
     }
@@ -289,6 +327,29 @@ export function Signup() {
                   />
                 </div>
               </div> */}
+                  
+              {/* Location */}
+              <div>
+                <label htmlFor="location" className="block text-sm font-medium text-gray-700 mb-1">
+                  Location (City)
+                </label>
+                <div className="relative">
+                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                    <MapPin className="h-5 w-5 text-gray-400" />
+                  </div>
+                  <input
+                    ref={locationInputRef}
+                    id="location"
+                    name="location"
+                    type="text"
+                    value={formData.location}
+                    onChange={handleChange}
+                    placeholder="Enter your city"
+                    className="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                  />
+                </div>
+              </div>
+
 
               {/* Email */}
               <div>
