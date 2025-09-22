@@ -329,7 +329,7 @@ export function Signup() {
               </div> */}
                   
               {/* Location */}
-              <div>
+              {/* <div>
                 <label htmlFor="location" className="block text-sm font-medium text-gray-700 mb-1">
                   Location (City)
                 </label>
@@ -348,7 +348,7 @@ export function Signup() {
                     className="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                   />
                 </div>
-              </div>
+              </div> */}
 
 
               {/* Email */}
